@@ -482,13 +482,17 @@ export default function (pi: ExtensionAPI) {
 		const entries = surfaceMap(options);
 		const drift = await track(entries, at);
 		if (sessionSerial !== serial) return;
-		lastDrift = drift;
-		if (drift.length > 0) {
-			const shown = drift.slice(0, 5).join(", ");
-			const more = drift.length > 5 ? ` (+${drift.length - 5} more)` : "";
+		// 只报我们真管的那几个键。没配的键（工具清单、别人注册的 guideline）本来就会变，
+		// 报它们等于拿噪音盖掉真问题，也不是本扩展能暂停的东西。
+		const active = activeConfig();
+		const owned = drift.filter((key) => isOverridden(active ?? null, key));
+		lastDrift = owned;
+		// 首轮的漂移由 selfCheck 汇总报一次（“已暂停改写 …”），这里再弹一遍就是同一件事两份。
+		if (owned.length > 0 && checked) {
+			const shown = owned.slice(0, 5).join(", ");
+			const more = owned.length > 5 ? ` (+${owned.length - 5} more)` : "";
 			try { ctx?.ui?.notify?.(`prompt-diet: upstream changed — ${shown}${more}`, "warning"); } catch { /* session closed */ }
 		}
-		const active = activeConfig();
 		// rollback 是人显式按下的「把上游原文发回去」，不再让暂停拦它。
 		const skip = rollback ? undefined : new Set(Object.keys(stale));
 		const { replaced, skipped } = active ? applyDiet(options, active, { skip }) : { replaced: [], skipped: [] };

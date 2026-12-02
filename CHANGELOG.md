@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.3] — 2026-12-02
+
+### Fixed
+
+- Drift warnings only fire for keys this configuration actually rewrites. Surfaces that change
+  every turn on their own — the codemode tool list, guidelines registered by other extensions —
+  are no longer reported as "upstream changed", and never enter the suspension ledger.
+- No double announcement on the first turn: drift is summarised once by the self-check
+  ("suspended …"), and the per-turn notice only appears after that first check.
+
 ## [0.1.2] — 2026-12-02
 
 ### Fixed
