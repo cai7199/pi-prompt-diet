@@ -1,0 +1,6 @@
+# 本机调优层：跟树走、不进公开仓
+prompt-diet.local.json
+prompt-diet.json
+
+node_modules/
+*.tgz

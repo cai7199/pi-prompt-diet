@@ -1,0 +1,17 @@
+{
+	"enabled": true,
+	"reloadOnly": true,
+	"baselineRefresh": "update",
+	"toolSnippets": {
+		"read": "Read file contents",
+		"grep": "Search file contents for a pattern",
+		"find": "Find files by glob pattern"
+	},
+	"toolGuidelines": {},
+	"promptGuidelines": {},
+	"toolDescriptions": {},
+	"toolParameterDescriptions": {},
+	"skillDescriptions": {},
+	"sections": {},
+	"promptText": {}
+}

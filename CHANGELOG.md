@@ -1,0 +1,28 @@
+# Changelog
+
+## [0.1.0] — 2026-12-02
+
+First release. This is the extension as it runs inside its own repository, minus the tuning that
+repository has accumulated: what ships here is the machinery, not somebody else's opinion about
+which tool description is too long.
+
+### Added
+
+- `before_agent_start` rewrites tool snippets, tool guidelines, prompt guidelines, sections, skill
+  descriptions and the appended prompt. `before_provider_request` rewrites tool descriptions,
+  parameter descriptions, and literal anchors inside the request text.
+- Five configuration levels (env → package → agent → local → bundled example). `/prompt-diet`
+  writes to `<package>/prompt-diet.json`; the bundled `prompt-diet.example.json` is read-only so a
+  fresh install reports "still the example" instead of pretending to be tuned.
+- `/prompt-diet` with no arguments hands the model a task: read the guide and the example, look at
+  which tools this run actually has, propose a first cut, write it after you agree.
+- Drift suspension: if upstream changes the text a rule rewrote, that key falls back to the
+  upstream wording and stays paused until the text changes back or you edit that key yourself. A
+  tool that gains a capability must not keep a description of the capability it used to have.
+- Whole-file rejection: one invalid rule rejects the config entirely. Budgets are enforced per
+  surface (10 KB snippets plus rules, 4 KB per tool description, 600 B per parameter, 20 KB for
+  text replacements).
+- A self-check on the first turn of each session: configuration errors, missing configuration, and
+  suspended keys are reported once with the file to look at; the drift ledger is referenced so the
+  model can read what changed rather than guess.
+- `/prompt-diet status | check | diff | export | rollback | on | off`.

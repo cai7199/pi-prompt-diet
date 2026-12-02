@@ -1,0 +1,47 @@
+{
+  "name": "pi-prompt-diet",
+  "version": "0.1.0",
+  "description": "Trim what the model reads: rewrite tool text, cut redundant instructions, and report exactly how many bytes you saved.",
+  "license": "MIT",
+  "author": "cai7199",
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "prompt",
+    "context",
+    "tokens"
+  ],
+  "files": [
+    "*.ts",
+    "prompt-diet.example.json",
+    "AGENTS.md",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "scripts": {
+    "pack-check": "node scripts/pack-check.mjs",
+    "prepublishOnly": "npm run pack-check"
+  },
+  "engines": {
+    "node": ">=22.19"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cai7199/pi-prompt-diet.git"
+  }
+}
