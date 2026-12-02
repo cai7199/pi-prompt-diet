@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.2] — 2026-12-02
+
+### Fixed
+
+- `settings.json` written by PowerShell 5.1 (`Set-Content -Encoding UTF8`) carries a BOM, and
+  `JSON.parse` refuses it — the order check then silently saw no packages at all. BOM is stripped
+  before parsing.
+
 ## [0.1.1] — 2026-12-02
 
 ### Added

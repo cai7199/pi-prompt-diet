@@ -93,7 +93,7 @@ import { withoutCodemodeTail } from "./tail.ts";
 import { resolveConfig, packageDir, configWritePath } from "./config-path.ts";
 import type { ConfigLevel } from "./config-path.ts";
 import { configIssues, issueLine } from "./self-check.ts";
-import { findOrderIssues } from "./order.ts";
+import { findOrderIssues, packagesFromSettings } from "./order.ts";
 import { buildDietPrompt } from "./command.ts";
 
 // 四个模块的导出面不变：原 index.ts 的公开导出原样 re-export，行为与测试契约照旧。
@@ -435,14 +435,10 @@ export default function (pi: ExtensionAPI) {
 		];
 	}
 
-	/** settings.json 的 packages 条目（`{source}` 形态也认）；读不到就是空表。 */
+	/** settings.json 的 packages 条目（`{source}` 形态、带 BOM 都认）；读不到就是空表。 */
 	function readPackages(): string[] {
 		try {
-			const raw = JSON.parse(readFileSync(join(agentDir(), "settings.json"), "utf8"));
-			const list = Array.isArray(raw?.packages) ? raw.packages : [];
-			return list
-				.map((item: unknown) => (typeof item === "string" ? item : (item as { source?: unknown })?.source))
-				.filter((item: unknown): item is string => typeof item === "string" && item !== "");
+			return packagesFromSettings(readFileSync(join(agentDir(), "settings.json"), "utf8"));
 		} catch {
 			return [];
 		}

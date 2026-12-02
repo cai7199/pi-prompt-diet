@@ -55,6 +55,22 @@ function isMonorepoLocal(parts: readonly string[]): boolean {
 	return parts.length >= 2 && parts[parts.length - 2] === "pi-manager" && parts[parts.length - 1] === "local";
 }
 
+/** settings.json 的原文 → packages 条目。BOM、`{source}` 形态、读坏都给得出结果。
+ * BOM 不是理论问题：Windows 上 `Out-File` / `Set-Content -Encoding UTF8`（PowerShell 5.1）都会写一份，
+ * 而 `JSON.parse` 自己不吃 BOM。
+ */
+export function packagesFromSettings(raw: string): string[] {
+	try {
+		const parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
+		const list = Array.isArray(parsed?.packages) ? parsed.packages : [];
+		return list
+			.map((item: unknown) => (typeof item === "string" ? item : (item as { source?: unknown })?.source))
+			.filter((item: unknown): item is string => typeof item === "string" && item !== "");
+	} catch {
+		return [];
+	}
+}
+
 export function classifyPackages(packages: readonly string[]): OrderKinds {
 	const kinds: OrderKinds = { self: -1, latch: -1, acp: -1 };
 	packages.forEach((entry, index) => {
