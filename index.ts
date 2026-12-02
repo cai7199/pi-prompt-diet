@@ -7,7 +7,7 @@
  *                           并按字面锚点裁 payload 文本（promptText 面）
  *
  * 本文件只留扩展入口：两个钩子、/prompt-diet 命令与 agentDir 下的文件账本。
- * 按职责拆出的四个同目录模块（各自导出、经本文件 re-export，导出名不变）：
+ * 按职责拆出的同目录模块（各自导出、经本文件 re-export，导出名不变）：
  *   validate.ts  配置契约校验（validateConfig / readLimits / CONTRACT_DEFAULTS …）
  *   surfaces.ts  面快照与基线（surfaceMap / payloadSurface / mergeEntries / baselineConfig …）——
  *   合并时顺手裁掉上游已删除的工具参数键（pruned），不让幽灵键冒充上游原文。
@@ -17,9 +17,12 @@
  * ## 顺序敏感：面改写能否进 ACP 强制快照，取决于 packages 排布
  * 本扩展在 `before_agent_start` 里就地改 `event.systemPromptOptions`；ACP（billion-context，原 billion-context-pi）在同一钩子返回
  * `systemPrompt` = 对 `event.systemPrompt` 的全文冻结快照，钉死在每个请求头部（机制细节见
- * skill-latch/index.ts 的「顺序依赖」节）。处理器按注册顺序跑：`settings.json` packages 把
- * `pi-manager/local` 排在 `billion-context` 之前（现状）时，ACP 拍到的是减脂后的面，live 与记录一致；
- * 排反则快照是未减脂原生面，减脂面只落 transcript sections。
+ * skill-latch/index.ts 的「顺序依赖」节）。处理器按注册顺序跑，所以本扩展有两条硬约束：
+ * **在 skill-latch 之后**（它清空 `options.skills`，早于本扩展才能让 `skillDescriptions` 不白改）、
+ * **在 ACP 之前**（晚于本扩展的 ACP 才鎻到减脂后的快照）。`settings.json` packages 里本包排
+ * `billion-context` 之前（现状）即满足后半条；包里两个扩展的先后由 `root.ts` 排定。
+ * 两条都由 `order.ts` 在启动时自查（拿 packages 顺序 + “技能清单还在不在提示词里”这个症状），
+ * 也由 `tests/prompt-diet-order.test.mjs` 钉住 `root.ts` 的装载顺序。
  *
  * 配置（五级，先命中者生效）：`PROMPT_DIET_CONFIG` → 包内 `prompt-diet.json`（用户自己的，`/prompt-diet`
  * 初始化写它）→ `<agentDir>/prompt-diet.json`（机器级兜底）→ 包内 `prompt-diet.local.json`（仓库本地覆盖，
@@ -90,6 +93,7 @@ import { withoutCodemodeTail } from "./tail.ts";
 import { resolveConfig, packageDir, configWritePath } from "./config-path.ts";
 import type { ConfigLevel } from "./config-path.ts";
 import { configIssues, issueLine } from "./self-check.ts";
+import { findOrderIssues } from "./order.ts";
 import { buildDietPrompt } from "./command.ts";
 
 // 四个模块的导出面不变：原 index.ts 的公开导出原样 re-export，行为与测试契约照旧。
@@ -413,18 +417,45 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
-	/** 体检结论：只给用户能动手的事（配置被拒 / 键拼错 / 配置丢了 / 上游漂移），每会话报一次。 */
+	/** 体检结论：只给用户能动手的事（配置被拒 / 键拼错 / 配置丢了 / 上游漂移 / 装载顺序），每会话报一次。 */
 	function collectIssues(levelBefore: ConfigLevel | undefined) {
-		return configIssues({
-			level: CONFIG_LEVEL,
-			path: CONFIG_PATH,
-			contract: { ok: contract.ok, errors: contract.errors.map((item) => ({ code: item.code, message: item.message })) },
-			suspended: Object.keys(stale),
-			skipped: lastSkipped,
-			toolSkips: lastToolSkips,
-			drift: lastDrift.filter((key) => isOverridden(config ?? null, key)),
-			baseline,
-			previousLevel: levelBefore,
+		return [
+			...configIssues({
+				level: CONFIG_LEVEL,
+				path: CONFIG_PATH,
+				contract: { ok: contract.ok, errors: contract.errors.map((item) => ({ code: item.code, message: item.message })) },
+				suspended: Object.keys(stale),
+				skipped: lastSkipped,
+				toolSkips: lastToolSkips,
+				drift: lastDrift.filter((key) => isOverridden(config ?? null, key)),
+				baseline,
+				previousLevel: levelBefore,
+			}),
+			...orderIssues(),
+		];
+	}
+
+	/** settings.json 的 packages 条目（`{source}` 形态也认）；读不到就是空表。 */
+	function readPackages(): string[] {
+		try {
+			const raw = JSON.parse(readFileSync(join(agentDir(), "settings.json"), "utf8"));
+			const list = Array.isArray(raw?.packages) ? raw.packages : [];
+			return list
+				.map((item: unknown) => (typeof item === "string" ? item : (item as { source?: unknown })?.source))
+				.filter((item: unknown): item is string => typeof item === "string" && item !== "");
+		} catch {
+			return [];
+		}
+	}
+
+	/** 顺序自检：本扩展要排在 skill-latch 之后、ACP 之前（理由见 order.ts）。 */
+	function orderIssues() {
+		return findOrderIssues(readPackages(), {
+			// `skills` 是顶层选项，不在 promptDiagnostics 的参数类型里（它只关心各个 section）。
+			skillsInPrompt: ((promptOptions as { skills?: unknown[] } | undefined)?.skills?.length ?? 0) > 0,
+			hasSkillDescriptions: Object.keys(activeConfig()?.skillDescriptions ?? {}).length > 0,
+			// 单入口布局里 latch 没有自己的条目，只能看它是不是就在旁边；独立包安装时它自己会出现在 packages 里。
+			latchNearby: existsSync(join(packageDir(), "..", "skill-latch", "index.ts")),
 		});
 	}
 

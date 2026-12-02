@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.1] — 2026-12-02
+
+### Added
+
+- Load-order self-check. The extension has to run *after* skill-latch (which clears
+  `systemPromptOptions.skills`, so rewriting skill descriptions before it is wasted) and *before*
+  ACP/billion-context (which freezes a full `systemPrompt` snapshot in the same hook). Both fail
+  silently, so the first turn of each session now compares the `packages` order in
+  `settings.json` and, when everything sits behind a single entry, checks the symptom: skill
+  descriptions configured while the native skill list is still in the prompt.
+
 ## [0.1.0] — 2026-12-02
 
 First release. This is the extension as it runs inside its own repository, minus the tuning that
