@@ -24,9 +24,9 @@
  * 两条都由 `order.ts` 在启动时自查（拿 packages 顺序 + “技能清单还在不在提示词里”这个症状），
  * 也由 `tests/prompt-diet-order.test.mjs` 钉住 `root.ts` 的装载顺序。
  *
- * 配置（五级，先命中者生效）：`PROMPT_DIET_CONFIG` → 包内 `prompt-diet.json`（用户自己的，`/prompt-diet`
- * 初始化写它）→ `<agentDir>/prompt-diet.json`（机器级兜底）→ 包内 `prompt-diet.local.json`（仓库本地覆盖，
- * gitignore）→ 包内 `prompt-diet.example.json`（随包示例，只读格式）。
+ * 配置（五级，先命中者生效）：`PROMPT_DIET_CONFIG` → `<agentDir>/prompt-diet.json`（用户自己的，`/prompt-diet`
+ * 初始化写它，升级不覆盖）→ 包内 `prompt-diet.json`（旧版位置，首次加载迁移到 agent 目录）→ 包内
+ * `prompt-diet.local.json`（仓库本地覆盖，gitignore）→ 包内 `prompt-diet.example.json`（随包示例，只读格式）。
  * 示例与用户配置拆成两个文件，是因为以前只有一个 `prompt-diet.json`：既是随包默认值又是用户调优，
  * 分不出「还没配」还是「配好了」，`pi update --extensions` 也会把它硬切回旧版。
  *   reloadOnly 默认 true —— 改配置必须 /reload 才生效（保留审核卡点）。
@@ -90,7 +90,7 @@ import { capDriftLog, withBaselineLock, writeFileAtomic } from "./ledger.ts";
 import { isOverridden, readStale, settleStale } from "./stale.ts";
 import type { StaleLedger, RefreshResult } from "./stale.ts";
 import { withoutCodemodeTail } from "./tail.ts";
-import { resolveConfig, packageDir, configWritePath } from "./config-path.ts";
+import { resolveConfig, packageDir, configWritePath, migrateLegacyConfig } from "./config-path.ts";
 import type { ConfigLevel } from "./config-path.ts";
 import { configIssues, issueLine } from "./self-check.ts";
 import { findOrderIssues, packagesFromSettings } from "./order.ts";
@@ -115,11 +115,12 @@ export function agentDir(): string {
 	return process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
 }
 
+const legacyMigration = migrateLegacyConfig(process.env, packageDir());
 const configSource = resolveConfig(process.env, packageDir());
-const CONFIG_PATH = configSource?.path ?? configWritePath(packageDir());
+const CONFIG_PATH = configSource?.path ?? configWritePath();
 const CONFIG_LEVEL: ConfigLevel = configSource?.level ?? "preset";
-/** 初始化该写哪个文件（包内 `prompt-diet.json`）——提示词里要告诉模型。 */
-const CONFIG_WRITE_PATH = configWritePath(packageDir());
+/** 初始化该写哪个文件（agent 目录 `prompt-diet.json`）——提示词里要告诉模型。 */
+const CONFIG_WRITE_PATH = configWritePath();
 /** 上一轮会话用的是哪一级——用来抓「用户的配置被删了，悄悄回落成随包预置」。 */
 const CONFIG_SOURCE_PATH = join(agentDir(), "prompt-diet-config-source.json");
 /** 漂移暂停账本：哪几个键的上游文案变了、暂停改写。见 `stale.ts` 的模块注释。 */
@@ -458,6 +459,16 @@ export default function (pi: ExtensionAPI) {
 	function selfCheck(ctx: any): void {
 		const levelBefore = previousLevel();
 		rememberLevel();
+		if (legacyMigration !== undefined) {
+			const text = legacyMigration.ok
+				? `prompt-diet: 旧版包内配置已迁移到 ${legacyMigration.to}`
+				: `prompt-diet: 旧版包内配置迁移失败（${legacyMigration.error ?? "unknown"}）；请手动把 ${legacyMigration.from} 改到 ${legacyMigration.to}`;
+			try {
+				ctx?.ui?.notify?.(text, legacyMigration.ok ? "info" : "warning");
+			} catch {
+				/* session closed */
+			}
+		}
 		const line = issueLine(collectIssues(levelBefore));
 		if (line === undefined) return;
 		try {

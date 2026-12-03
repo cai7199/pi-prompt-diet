@@ -35,12 +35,14 @@ The first one that exists wins:
 | Level | Path |
 | --- | --- |
 | env | `PROMPT_DIET_CONFIG` (used as-is; a typo is an error, not a silent fallback) |
-| package | `<package>/prompt-diet.json` — where `/prompt-diet` writes |
-| agent | `<agentDir>/prompt-diet.json` |
+| agent | `<agentDir>/prompt-diet.json` — where `/prompt-diet` writes |
+| package | `<package>/prompt-diet.json` — legacy location; read only, migrated to the agent directory on first load |
 | local | `<package>/prompt-diet.local.json` (gitignored; for working on the extension itself) |
 | preset | `<package>/prompt-diet.example.json` — the bundled example |
 
-Nothing is written until you say so. `prompt-diet.example.json` is read-only on purpose: it shows the format, so a first-time install reports "this is still the bundled example" instead of pretending to be tuned.
+`/prompt-diet` writes to the agent directory, not the package: `pi update --extensions` resets the package checkout, so a config stored there would be overwritten. A config left in the old package location is copied to `<agentDir>/prompt-diet.json` on load; the old file is left untouched as a backup.
+
+The extension never rewrites an existing config. The only automatic write is that one-time legacy migration. `prompt-diet.example.json` is read-only on purpose: it shows the format, so a first-time install reports "this is still the bundled example" instead of pretending to be tuned.
 
 ## What it can rewrite
 

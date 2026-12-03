@@ -17,7 +17,7 @@ export type DietDeps = {
 	path: string;
 	/** 配置来源级别：`preset` = 还没有人写过配置。 */
 	level: ConfigLevel;
-	/** 配置该写到哪（包内那份 `prompt-diet.json`）。 */
+	/** 配置该写到哪（agent 目录那份 `prompt-diet.json`，升级不覆盖）。 */
 	writePath: string;
 	/** 体检结论（error 在前）。 */
 	issues: readonly Issue[];
@@ -35,8 +35,8 @@ export type DietDeps = {
 
 const LEVEL_TEXT: Record<ConfigLevel, string> = {
 	env: "环境变量 PROMPT_DIET_CONFIG 指定的文件",
-	package: "包内的配置文件",
-	agent: "agent 目录里的配置",
+	package: "旧版包内配置（升级会覆盖）",
+	agent: "agent 目录里的用户配置（升级不会覆盖）",
 	local: "仓库内的本地覆盖（prompt-diet.local.json）",
 	preset: "随包示例——还没有人写过配置",
 };
@@ -71,7 +71,7 @@ export function buildDietPrompt(deps: DietDeps): string {
 	if (init) {
 		lines.push(
 			`示例：${deps.path}（随包示例，只用来读格式，不要改它）`,
-			`要写的地方：${deps.writePath}（现在还没有这个文件）`,
+			`要写的地方：${deps.writePath}（现在还没有这个文件；这是 agent 目录的用户配置，升级不会覆盖）`,
 		);
 		lines.push("");
 		lines.push(
@@ -84,6 +84,9 @@ export function buildDietPrompt(deps: DietDeps): string {
 			"规矩：",
 		);
 	} else {
+		if (deps.level === "package") {
+			lines.push(`注意：这份配置还在旧版包内位置，升级会覆盖；先把它另存到 ${deps.writePath}，再改那里。`, "");
+		}
 		if (deps.issues.length > 0) {
 			lines.push("已知问题：");
 			for (const issue of deps.issues) lines.push(`- ${issue.severity === "error" ? "错" : "注意"}：${issue.text}`);

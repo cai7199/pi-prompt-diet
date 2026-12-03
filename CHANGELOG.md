@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.4] — 2026-12-03
+
+### Fixed
+
+- `/prompt-diet` now writes its config to `<agentDir>/prompt-diet.json` instead of the package
+  checkout. `pi update --extensions` resets the package directory, so the old location silently
+  discarded the user's tuning on every update.
+- A config left in the old package location is migrated to the agent directory on first load.
+  The old file is kept as a backup; if migration fails, it remains readable and the self-check
+  tells the user to move it manually. The read order is now env → agent → legacy package → local
+  override → bundled example.
+
 ## [0.1.3] — 2026-12-02
 
 ### Fixed

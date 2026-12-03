@@ -28,7 +28,7 @@ prompt-diet 只干一件事：每顿饭端上桌前先减脂——不改任何�
 
 **整段覆盖压过逐行改写**：`sections` 里点名的那一段（`tools` / `rules` / `skills` / `addendum`）由我们整段换成新文本，同一段下的逐行规则（`toolSnippets` / `toolGuidelines` / `promptGuidelines` / `skillDescriptions` / `appendSystemPrompt`）一律让路，并在报告里记 `section override wins (<段名>)`——用户该看见是谁赢的，而不是莫名少了几条规则。
 
-数据单向走：`prompt-diet.json` → `validateConfig` 闸门 → 载入内存 → 两个钩子各施各的面 → 结果落 agent 目录。扩展从不写回配置文件。手里的账本都在 agent 目录（路径常量在 `index.ts` 顶部）：
+数据单向走：`prompt-diet.json`（agent 目录）→ `validateConfig` 闸门 → 载入内存 → 两个钩子各施各的面 → 结果落 agent 目录。扩展从不写回配置文件；唯一的自动写入是首次加载时把旧版包内配置搬到 agent 目录。手里的账本都在 agent 目录（路径常量在 `index.ts` 顶部）：
 
 - `prompt-diet-report.json`——最近一次导出的应用结果，含 toolEdits 与 promptText 行。每个会话在内存中独立合并系统面和工具面统计；
 - `prompt-diet-baseline.json`——各面的上游原文。各进程持锁合并本次见到的键，同一对象重试时沿用改写前的原文；`rollback` 由此重建配置；
@@ -45,13 +45,13 @@ prompt-diet 只干一件事：每顿饭端上桌前先减脂——不改任何�
 - `apply.ts` —— 就地改写：`applyDiet`（系统提示面）/ `applyToolEdits`（工具声明面），快照捕获 `capture` 也在这一侧。
 - `report.ts` —— 报告与 check UI：`reportRow` / `savedOf` / `auditOf` / `diffMarkdown` / 闸门指针（`gatePointerLines` / `gatePointerScan`），也是全目录唯一碰 `../lib` 的一处——惰性动态 import，拿不到就回落 `[]`。
 - `ledger.ts` —— 文件账本：`writeFileAtomic`（同目录 tmp→rename 原子写）/ `withBaselineLock`（基线 staging 锁）/ `capDriftLog`（漂移封顶，超额只保留最后 500 行）；只依赖 node 内建，不碰 `../lib`。
-- `config-path.ts` —— 配置落哪一级：`resolveConfig` / `configCandidates` / `configWritePath` / `packageDir`。示例与用户配置是两个文件（`prompt-diet.example.json` vs `prompt-diet.json`）：以前只有一个，既是随包默认值又是用户调优，分不出「还没配」还是「配好了」，`pi update --extensions` 还会把它硬切回旧版。
+- `config-path.ts` —— 配置落哪一级：`resolveConfig` / `configCandidates` / `configWritePath` / `migrateLegacyConfig` / `packageDir`。示例与用户配置是两个文件（`prompt-diet.example.json` vs `<agentDir>/prompt-diet.json`）：以前只有一个，既是随包默认值又是用户调优，分不出「还没配」还是「配好了」，`pi update --extensions` 还会把它硬切回旧版。现在包内旧配置只作迁移来源，写位置固定在 agent 目录。
 - `self-check.ts` —— 体检判据（纯函数）：配置被契约拒 / 键拼错 / 用户配置没了 / 上游漂移 / 已暂停改写。只判「用户能动手」的事。
 - `stale.ts` —— 漂移暂停账本：哪个键的上游文案变了就暂停改写、什么时候自动恢复，判据与结算都在这里（纯函数 + 一次 JSON 读写）。
 - `tail.ts` —— pi 追加的「Codemode: …」尾注：改写时接回，进基线前切掉。两处必须认同一段文字。
 - `command.ts` —— 无参 `/prompt-diet` 发给模型那段提示词（纯函数），与 skill-latch 的 `/skill-latch` 同构。
 - `prompt-diet.example.json` —— **随包示例**：只示范格式，几乎不省字节。只读，`/prompt-diet` 初始化不会改它。
-- `prompt-diet.json` —— **用户自己的配置**：`/prompt-diet` 初始化时写它（gitignore，不随包发布）。
+- `<agentDir>/prompt-diet.json` —— **用户自己的配置**：`/prompt-diet` 初始化时写它（不在包内，升级不覆盖）。
 - `prompt-diet.local.json` —— 本仓库的调优（gitignore，跟树走）。改了它不用动代码，`pi update` 也碰不到。
 
 **配置落在哪一级**（先命中者生效，来自 `config-path.ts`）：
@@ -59,12 +59,12 @@ prompt-diet 只干一件事：每顿饭端上桌前先减脂——不改任何�
 | 优先级 | 位置 | 用途 |
 | --- | --- | --- |
 | 1 | `PROMPT_DIET_CONFIG` | 测试与临时试配置。设了就用，哪怕文件不在——拼错路径该报错，不悄悄回落 |
-| 2 | 包内 `prompt-diet.json` | **用户自己的配置**。`/prompt-diet` 初始化写这里；配置跟包走，换机器一并带走 |
-| 3 | `<agentDir>/prompt-diet.json` | 机器级兜底：没自己的包、或不想改包时用 |
+| 2 | `<agentDir>/prompt-diet.json` | **用户自己的配置**。`/prompt-diet` 初始化写这里；`pi update --extensions` 不碰 agent 目录 |
+| 3 | 包内 `prompt-diet.json` | 旧版位置，只读。首次加载会原子复制到 agent 目录，旧文件保留作备份 |
 | 4 | 包内 `prompt-diet.local.json` | 仓库自己的调优（gitignore，随树走不进公开仓） |
 | 5 | 包内 `prompt-diet.example.json` | 随包示例。落在这一级说明还没人配过——体检会提醒 |
 
-第 2 级里「包内」= 本扩展所在目录（独立包时就是包根）；写它而不是 agent 目录，是因为配置要跟着包走。
+第 2 级是唯一由 `/prompt-diet` 写入的位置：包目录会被 `pi update --extensions` 重置，不能存用户调优。旧版包内配置只在 agent 配置还不存在时迁移一次；迁移失败就继续读包内文件并提示手动搬。
 
 **每会话一次体检**：第一个 `before_agent_start` 之后跑 `selfCheck`，只报一条（配置被拒 / 键上游没有 / 配置不见了 / 还在用随包示例 / 上游漂移），末尾让人说一句 `/prompt-diet`——那里会把现场交给模型，由它读配置与本文档、问你、再改。旧结论「死键交给 extension-doctor」已废：doctor 管仓库，不管运行时配置。
 

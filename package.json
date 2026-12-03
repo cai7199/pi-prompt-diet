@@ -1,6 +1,6 @@
 {
   "name": "pi-prompt-diet",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Trim what the model reads: rewrite tool text, cut redundant instructions, and report exactly how many bytes you saved.",
   "license": "MIT",
   "author": "cai7199",
