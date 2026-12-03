@@ -1,8 +1,8 @@
 # pi-prompt-diet
 
-Shrink what the model reads: rewrite tool descriptions and instructions, then show exactly how many bytes you saved.
+Reduce what the model reads: rewrite tool descriptions and instructions, then report exactly how many bytes were saved.
 
-Context is the expensive part of a session. Most of what fills it is prose the host wrote — tool snippets, tool descriptions, parameter docs, section text — and much of it is longer than it needs to be. This extension lets you replace that text without touching any capability: no tools added, no schema changed, nothing hidden from the model.
+Context is the most expensive resource in a session. Most of its content is prose written by the host — tool snippets, tool descriptions, parameter docs, section text — and much of it is longer than necessary. This extension lets you replace that text without touching any capability: no tools added, no schema changed, nothing hidden from the model.
 
 ## Install
 
