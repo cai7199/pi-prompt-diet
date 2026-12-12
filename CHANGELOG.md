@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.5] — 2026-12-13
+
+### Fixed
+
+- Generated tool descriptions no longer count as upstream drift. The codemode description is rebuilt per session from the active tool set — its `Nested tools:` catalog, `models` line and install paths change when the loadout changes. Those parts are now stripped before comparing (`stableOf`), and their baseline is kept per session (`sessionBaseline`) instead of in the shared baseline file. Two sessions with different tool sets no longer keep marking each other as upstream changes; a real change to the contract section still drifts.
+- Generated-surface stale entries are dropped at session start, where the old behavior had no persisted baseline to verify them and left codemode overrides suspended forever.
+- Drift records now keep a window around the first difference (with an `…(N identical chars)…` marker) instead of two identical 1,000-character prefixes, so `prompt-diet-drift.jsonl` shows what actually changed.
+
 ## [0.1.4] — 2026-12-03
 
 ### Fixed

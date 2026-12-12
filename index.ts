@@ -81,7 +81,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Baseline, ContractIssue, DietConfig, RefreshPolicy, Skip, Verdict } from "./validate.ts";
 import { hitCount, isRecord, readLimits, validateConfig } from "./validate.ts";
 import type { DriftEvent } from "./surfaces.ts";
-import { baselineConfig, mergeEntries, payloadSurface, restoreOptions, surfaceMap } from "./surfaces.ts";
+import { baselineConfig, isGeneratedDescription, mergeEntries, payloadSurface, restoreOptions, surfaceMap } from "./surfaces.ts";
 import type { PromptTextEdit, PromptTextRow, Snapshot } from "./apply.ts";
 import { applyDiet, applyPromptText, applyToolEdits, capture, UNKNOWN_CODEMODE_TAIL } from "./apply.ts";
 import type { PromptDiagnostics } from "./report.ts";
@@ -150,6 +150,9 @@ export default function (pi: ExtensionAPI) {
 	let rollback = false;
 	let snapshot: Snapshot | null = null;
 	let baseline: Baseline = {};
+	/** 生成面（codemode 的目录 / models 行 / 安装路径）只在本会话内存里合并：
+	 *  它随本届工具集现算，写进共享基线会让多个会话轮流把对方记成漂移。 */
+	let sessionBaseline: Baseline = {};
 	let lastReplaced: Verdict[] = [];
 	let lastSkipped: Skip[] = [];
 	let lastToolEdits: Verdict[] = [];
@@ -231,6 +234,12 @@ export default function (pi: ExtensionAPI) {
 			// 否则第一次带 codemode 的会话会把整批工具描述都当成「上游改了」而暂停。
 			const baseline = parsed as Baseline;
 			for (const [key, entry] of Object.entries(baseline)) {
+				// 生成面只按会话记账，不读共享文件里的旧值：读到只会让第一个请求
+				// 拿上一套工具集的目录去比。下一次写盘顺手把它清掉。
+				if (isGeneratedDescription(key)) {
+					delete baseline[key];
+					continue;
+				}
 				if (!key.startsWith("toolDescriptions:")) continue;
 				if (typeof entry?.value === "string") entry.value = withoutCodemodeTail(entry.value);
 			}
@@ -271,11 +280,23 @@ export default function (pi: ExtensionAPI) {
 			// 漂移判定的依据是「合并前」的基线：它才是我们当初改写时见过的上游原文。
 			// 账本里要记的就是这一份，否则一次 update 之后再也说不清「当初改的是哪版」。
 			const upstreamBefore = baseline;
-			let merged = mergeEntries(baseline, entries, at, policy);
+			const sessionBefore = sessionBaseline;
+			// 生成面（codemode 的目录 / models 行 / 安装路径）按会话记账：它每轮都从
+			// 本届工具集现算，不是跨进程稳定的上游原文；写进共享基线只会让主会话、
+			// 子代理、第二个窗口轮流把对方记成漂移。
+			const generated: Baseline = {};
+			const stable: Baseline = {};
+			for (const [key, entry] of Object.entries(entries)) {
+				if (isGeneratedDescription(key)) generated[key] = entry;
+				else stable[key] = entry;
+			}
+			const sessionMerged = mergeEntries(sessionBaseline, generated, at, "update");
+			sessionBaseline = sessionMerged.baseline;
+			let merged = mergeEntries(baseline, stable, at, policy);
 			// pruned：上游删掉了某个参数，基线也要跟着删，否则幽灵键会被当作「上游原文」导出。
 			if (merged.added.length > 0 || merged.pruned.length > 0 || (policy === "update" && merged.drift.length > 0)) {
 				merged = await withBaselineLock(BASELINE_PATH, () => {
-					const next = mergeEntries(readBaselineFile(), entries, at, policy);
+					const next = mergeEntries(readBaselineFile(), stable, at, policy);
 					if (next.added.length > 0 || next.pruned.length > 0 || (policy === "update" && next.drift.length > 0)) {
 						writeFileAtomic(BASELINE_PATH, JSON.stringify(next.baseline, null, 2));
 					}
@@ -287,8 +308,11 @@ export default function (pi: ExtensionAPI) {
 			} else {
 				logDrift(merged.events, at);
 			}
-			settleStaleLedger(merged.drift, upstreamBefore, entries, at);
-			return merged.drift;
+			// 生成面的稳定比较已经滤掉目录 / models / 路径；能走到这里的是真语义变化。
+			logDrift(sessionMerged.events, at);
+			const drift = [...merged.drift, ...sessionMerged.drift];
+			settleStaleLedger(drift, { ...upstreamBefore, ...sessionBefore }, { ...stable, ...generated }, at);
+			return drift;
 		} catch {
 			return [];
 		}
@@ -368,7 +392,7 @@ export default function (pi: ExtensionAPI) {
 
 	function activeConfig(): DietConfig | null {
 		if (!sessionEnabled) return null;
-		if (rollback) return baselineConfig(baseline);
+		if (rollback) return baselineConfig({ ...baseline, ...sessionBaseline });
 		return config?.enabled === false ? null : config;
 	}
 
@@ -379,6 +403,18 @@ export default function (pi: ExtensionAPI) {
 		sessionEnabled = true;
 		rollback = false;
 		stale = readStale(STALE_PATH);
+		// 生成面的“上游原文”按会话重建；上一会话留下的暂停条目没有可比的基线，
+		// 留着只会让 codemode 永远取不回来——清掉，让本会话自己重新判断。
+		let stalePruned = false;
+		for (const key of Object.keys(stale)) {
+			if (!isGeneratedDescription(key)) continue;
+			delete stale[key];
+			stalePruned = true;
+		}
+		if (stalePruned) {
+			try { writeFileAtomic(STALE_PATH, `${JSON.stringify(stale, null, 2)}\n`); } catch { /* 只影响本会话的暂停判定 */ }
+		}
+		sessionBaseline = {};
 		staleResult = { skip: new Set(), suspended: [], resumed: [], retuned: [] };
 		snapshot = null;
 		report = null;

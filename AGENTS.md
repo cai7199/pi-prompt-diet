@@ -1,6 +1,6 @@
-# prompt-diet：把模型看得见的文案减脂
+# prompt-diet 扩展的约定
 
-本目录自己的规矩：它治理什么、配置分几级、上游变文案时会发生什么、改完之后从哪里验证。
+把模型看得见的文案减脂。本目录自身的规矩；仓库级规范见仓库根的 `AGENTS.md`。
 
 ## 它做什么
 
@@ -14,7 +14,7 @@ prompt-diet 只干一件事：每顿饭端上桌前先减脂——不改任何�
 
 「diet」这个名字就是类比本身：保留必需营养，砍掉多余热量。
 
-## 两个挂点与数据流
+## 挂载点与数据流
 
 两个钩子是「厨房」，`/prompt-diet` 命令是「检查员」——命令只读上一轮的结果，不会自己回厨房重做。
 
@@ -31,8 +31,8 @@ prompt-diet 只干一件事：每顿饭端上桌前先减脂——不改任何�
 数据单向走：`prompt-diet.json`（agent 目录）→ `validateConfig` 闸门 → 载入内存 → 两个钩子各施各的面 → 结果落 agent 目录。扩展从不写回配置文件；唯一的自动写入是首次加载时把旧版包内配置搬到 agent 目录。手里的账本都在 agent 目录（路径常量在 `index.ts` 顶部）：
 
 - `prompt-diet-report.json`——最近一次导出的应用结果，含 toolEdits 与 promptText 行。每个会话在内存中独立合并系统面和工具面统计；
-- `prompt-diet-baseline.json`——各面的上游原文。各进程持锁合并本次见到的键，同一对象重试时沿用改写前的原文；`rollback` 由此重建配置；
-- `prompt-diet-drift.jsonl`——上游原文变化流水，追加＋超额时只保留最后 500 行（tmp→rename 原子重写），一个事件一行；
+- `prompt-diet-baseline.json`——各面的上游原文。各进程持锁合并本次见到的键，同一对象重试时沿用改写前的原文；`rollback` 由此重建配置。生成面（`codemode` 的 `Nested tools:` 目录、`models` 行、安装路径）不写这份共享文件：它们在会话内存里合并（`sessionBaseline`），比较用 `stableOf` 去掉生成部分，换会话/换目录不算漂移；
+- `prompt-diet-drift.jsonl`——上游原文变化流水，追加＋超额时只保留最后 500 行（tmp→rename 原子重写），一个事件一行；每行的 `beforeText`/`afterText` 存差异窗口（首个差异点前后各一小段，短文本原样），不再把两侧各截成相同的长前缀；
 - `prompt-diet-live.json` / `prompt-diet-diff.md` / `prompt-diet-orig.json`——dump / diff / export 三个命令的写出目标。
 
 ## 文件夹内容
@@ -87,11 +87,12 @@ prompt-diet 只干一件事：每顿饭端上桌前先减脂——不改任何�
   - 你改 `prompt-diet.json`：新文本直接顶掉上游文本，下一转即生效；
   - **上游自己改文案：漂移即暂停**。`track` 发现漂移后不会继续拿旧改写顶新文案——工具可能加了能力、改了返回形状，而我们的短描述还按旧语义写的。这一键当场退回上游原文（宁可胖，不要错），记进 `<agentDir>/prompt-diet-stale.json`（`tunedAgainst` = 当初改写时的原文、`seen` = 新文案、`configValue` = 我们写的什么），报告 `stale` 列出它、`skipped` 里写 `override suspended (upstream changed)`。两件自动行为：① 上游文案又回到 `tunedAgainst`（工具回滚）→ 下一轮自动恢复、接着省，不需要人工开关；② 人把这一键的配置改了（`configValue` 变了）→ 暂停也解除，让新文本自己去试一次，再漂就再暂停。`rollback` 是人显式要发回上游原文，不被暂停拦。漂移流水仍在 `DRIFT_PATH`（追加＋超额只保留末 500 行，tmp→rename 原子写）；
   - codemode 尾行接回：整段替换工具描述时 `codemodeTail` 会把 pi 拼上去的「Codemode: …」尾行原样接回——丢了它模型就不知道这些工具能从脚本里调用；这一行不计入你写的预算。能识别为调用尾注但格式变了时保留整段，在 `check` 显示跳过原因。
+  - codemode 的描述是 pi 按本轮 loadout 现算的（`prepareCodemodeLoadout` → `createCodemodeDescription`），不是上游手写文案：`Nested tools:` 目录、`models` 行、安装路径都随会话变。`stableOf` 只比契约段，生成面按会话记账；只有开场/Globals 语义变化才记漂移。会话启动时清掉生成面的旧暂停条目（会话基线不落盘，跨会话无法验证）。
 - `/prompt-diet off` 与 `rollback` 是会话级内存开关，不写盘；`rollback` 走 `baselineConfig` 回到「扩展自带」的原文。
 
-## 从哪儿查与怎么验证
+## 怎么验证
 
-- 变更流水在仓库根 `LOCAL-CHANGES.md`；覆盖层的审计指引在 `docs/subagent-audit.md`（改托管工具描述时源码与 JSON 两侧要同步）。
+- 从哪儿查：变更流水在仓库根 `LOCAL-CHANGES.md`；覆盖层的审计指引在 `docs/subagent-audit.md`（改托管工具描述时源码与 JSON 两侧要同步）。
 - 改动后先跑 `node local/scripts/prompt-check.mjs`：本文档本身就在闸门扫的 prose 面里，措辞跟别的文档近重合会被跨文档重复检测算进 findings，目标是 0 findings。
 - 行为由三份测试钉住：`tests/prompt-diet.test.mjs` 把入口与七个模块拷进临时目录、对着模拟宿主驱动钩子与命令（另有一项专门把目录拷到没有 `../lib` 的旁边，验惰性回落）；`local/test/prompt-diet-diet.test.ts` 拿生效中的配置（有 `.local.json` 就读它）逐项核对 `local/test/fixtures/acp-originals.json` 里的上游原文（上游升级后用 `local/scripts/capture-acp-originals.mjs` 重新捕获）；`tests/acp-diet-diff.test.mjs` 钉住 diff 脚本 `local/scripts/acp-diet-diff.mjs` 的基线三态契约。
 - 运行态自查：先让会话产生一回合（命令读的是「上一轮」），再 `/prompt-diet status` 看结果报告、`check` 验盘上配置、`diff` 出对照表。

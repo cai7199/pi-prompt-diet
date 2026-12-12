@@ -101,6 +101,52 @@ export function payloadSurface(payload: any): Baseline {
 
 export type DriftEvent = { key: string; action: "kept" | "updated"; beforeText: string; afterText: string };
 
+/** pi 按本轮 loadout 现算的工具描述（codemode）：`Nested tools:` 目录、`models` 行、
+ *  安装路径都随会话变。它们不是手写的“上游原文”，整段比对会把会话差异记成漂移；
+ *  基线只比契约段，完整原文仍存着（`rollback` 用）。 */
+const GENERATED_DESCRIPTIONS = new Set(["codemode"]);
+
+export function isGeneratedDescription(key: string): boolean {
+	if (!key.startsWith("toolDescriptions:")) return false;
+	return GENERATED_DESCRIPTIONS.has(key.slice("toolDescriptions:".length));
+}
+
+const CODEMODE_CATALOG = /\n\nNested tools:[\s\S]*$/;
+const CODEMODE_MODELS = /\n- `models`: [^\n]*/;
+const ABSOLUTE_DOC_PATH = /[A-Za-z]:[\\/][^\n]*?[\\/]docs[\\/]([A-Za-z0-9._-]+\.md)/g;
+
+/** 比较用的稳定形态：生成面去掉目录、models 行与安装路径；其余面就是原文。 */
+export function stableOf(key: string, value: unknown): string {
+	const text = asText(value);
+	if (!isGeneratedDescription(key)) return text;
+	return text
+		.replace(CODEMODE_CATALOG, "")
+		.replace(CODEMODE_MODELS, "")
+		.replace(ABSOLUTE_DOC_PATH, "docs/$1");
+}
+
+/** 长文本不再各截前 1000 字：差异常在后半段，两份前缀相同，日志里看着像“幽灵漂移”。
+ *  给出首个差异点前后各 `WINDOW_PAD` 字；短文本原样返回。 */
+const WINDOW_PAD = 160;
+export function diffWindow(before: string, after: string): { beforeText: string; afterText: string } {
+	if (before === after) return { beforeText: before, afterText: after };
+	const limit = Math.min(before.length, after.length);
+	let head = 0;
+	while (head < limit && before[head] === after[head]) head++;
+	let tail = 0;
+	while (tail < before.length - head && tail < after.length - head
+		&& before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+	const start = Math.max(0, head - WINDOW_PAD);
+	const beforeEnd = Math.min(before.length, before.length - tail + WINDOW_PAD);
+	const afterEnd = Math.min(after.length, after.length - tail + WINDOW_PAD);
+	const mark = start > 0 ? `…(${head} identical chars)…\n` : "";
+	const cut = (text: string, end: number) => (end < text.length ? "\n…" : "");
+	return {
+		beforeText: mark + before.slice(start, beforeEnd) + cut(before, beforeEnd),
+		afterText: mark + after.slice(start, afterEnd) + cut(after, afterEnd),
+	};
+}
+
 export function mergeEntries(
 	baseline: Baseline,
 	entries: Baseline,
@@ -118,13 +164,17 @@ export function mergeEntries(
 			added.push(key);
 			continue;
 		}
-		if (JSON.stringify(previous.value) === JSON.stringify(entry.value)) continue;
+		if (stableOf(key, previous.value) === stableOf(key, entry.value)) {
+			// 契约段没变，只是生成面换了个会话变体（models / 目录 / 安装路径）：
+			// 静默把完整原文更新到最新，rollback 才不会退回另一套会话的文字。
+			if (JSON.stringify(previous.value) !== JSON.stringify(entry.value)) next[key] = { value: entry.value, at };
+			continue;
+		}
 		drift.push(key);
 		events.push({
 			key,
 			action: policy === "update" ? "updated" : "kept",
-			beforeText: asText(previous.value).slice(0, 1000),
-			afterText: asText(entry.value).slice(0, 1000),
+			...diffWindow(asText(previous.value), asText(entry.value)),
 		});
 		if (policy === "update") next[key] = { value: entry.value, at };
 	}
